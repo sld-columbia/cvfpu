@@ -18,16 +18,16 @@
 
 `include "common_cells/registers.svh"
 
-module fpnew_divsqrt_th_32 #(
+module fpnew_divsqrt_th_32_vortex #(
   // FP32-only DivSqrt
   // FPU configuration
   parameter int unsigned             NumPipeRegs = 0,
-  parameter fpnew_pkg::pipe_config_t PipeConfig  = fpnew_pkg::BEFORE,
+  parameter fpnew_pkg_vortex::pipe_config_t PipeConfig  = fpnew_pkg_vortex::BEFORE,
   parameter type                     TagType     = logic,
   parameter type                     AuxType     = logic,
   // Do not change
   localparam int unsigned WIDTH       = 32,
-  localparam int unsigned NUM_FORMATS = fpnew_pkg::NUM_FP_FORMATS,
+  localparam int unsigned NUM_FORMATS = fpnew_pkg_vortex::NUM_FP_FORMATS,
   localparam int unsigned ExtRegEnaWidth = NumPipeRegs == 0 ? 1 : NumPipeRegs
 ) (
   input  logic                        clk_i,
@@ -35,8 +35,8 @@ module fpnew_divsqrt_th_32 #(
   // Input signals
   input  logic [1:0][WIDTH-1:0]       operands_i, // 2 operands
   input  logic [NUM_FORMATS-1:0][1:0] is_boxed_i, // 2 operands
-  input  fpnew_pkg::roundmode_e       rnd_mode_i,
-  input  fpnew_pkg::operation_e       op_i,
+  input  fpnew_pkg_vortex::roundmode_e       rnd_mode_i,
+  input  fpnew_pkg_vortex::operation_e       op_i,
   input  TagType                      tag_i,
   input  logic                        mask_i,
   input  AuxType                      aux_i,
@@ -46,7 +46,7 @@ module fpnew_divsqrt_th_32 #(
   input  logic                        flush_i,
   // Output signals
   output logic [WIDTH-1:0]            result_o,
-  output fpnew_pkg::status_t          status_o,
+  output fpnew_pkg_vortex::status_t          status_o,
   output logic                        extension_bit_o,
   output TagType                      tag_o,
   output logic                        mask_o,
@@ -64,14 +64,14 @@ module fpnew_divsqrt_th_32 #(
   // Constants
   // ----------
   // Pipelines
-  localparam NUM_INP_REGS = (PipeConfig == fpnew_pkg::BEFORE)
+  localparam NUM_INP_REGS = (PipeConfig == fpnew_pkg_vortex::BEFORE)
                             ? NumPipeRegs
-                            : (PipeConfig == fpnew_pkg::DISTRIBUTED
+                            : (PipeConfig == fpnew_pkg_vortex::DISTRIBUTED
                                ? (NumPipeRegs / 2) // Last to get distributed regs
                                : 0); // no regs here otherwise
-  localparam NUM_OUT_REGS = (PipeConfig == fpnew_pkg::AFTER || PipeConfig == fpnew_pkg::INSIDE)
+  localparam NUM_OUT_REGS = (PipeConfig == fpnew_pkg_vortex::AFTER || PipeConfig == fpnew_pkg_vortex::INSIDE)
                             ? NumPipeRegs
-                            : (PipeConfig == fpnew_pkg::DISTRIBUTED
+                            : (PipeConfig == fpnew_pkg_vortex::DISTRIBUTED
                                ? ((NumPipeRegs + 1) / 2) // First to get distributed regs
                                : 0); // no regs here otherwise
 
@@ -80,14 +80,14 @@ module fpnew_divsqrt_th_32 #(
   // ---------------
   // Selected pipeline output signals as non-arrays
   logic [1:0][WIDTH-1:0] operands_q;
-  fpnew_pkg::roundmode_e rnd_mode_q;
-  fpnew_pkg::operation_e op_q;
+  fpnew_pkg_vortex::roundmode_e rnd_mode_q;
+  fpnew_pkg_vortex::operation_e op_q;
   logic                  in_valid_q;
 
   // Input pipeline signals, index i holds signal after i register stages
   logic                  [0:NUM_INP_REGS][1:0][WIDTH-1:0]       inp_pipe_operands_q;
-  fpnew_pkg::roundmode_e [0:NUM_INP_REGS]                       inp_pipe_rnd_mode_q;
-  fpnew_pkg::operation_e [0:NUM_INP_REGS]                       inp_pipe_op_q;
+  fpnew_pkg_vortex::roundmode_e [0:NUM_INP_REGS]                       inp_pipe_rnd_mode_q;
+  fpnew_pkg_vortex::operation_e [0:NUM_INP_REGS]                       inp_pipe_op_q;
   TagType                [0:NUM_INP_REGS]                       inp_pipe_tag_q;
   logic                  [0:NUM_INP_REGS]                       inp_pipe_mask_q;
   AuxType                [0:NUM_INP_REGS]                       inp_pipe_aux_q;
@@ -119,8 +119,8 @@ module fpnew_divsqrt_th_32 #(
     assign reg_ena = (inp_pipe_ready[i] & inp_pipe_valid_q[i]) | reg_ena_i[i];
     // Generate the pipeline registers within the stages, use enable-registers
     `FFL(inp_pipe_operands_q[i+1], inp_pipe_operands_q[i], reg_ena, '0)
-    `FFL(inp_pipe_rnd_mode_q[i+1], inp_pipe_rnd_mode_q[i], reg_ena, fpnew_pkg::RNE)
-    `FFL(inp_pipe_op_q[i+1],       inp_pipe_op_q[i],       reg_ena, fpnew_pkg::FMADD)
+    `FFL(inp_pipe_rnd_mode_q[i+1], inp_pipe_rnd_mode_q[i], reg_ena, fpnew_pkg_vortex::RNE)
+    `FFL(inp_pipe_op_q[i+1],       inp_pipe_op_q[i],       reg_ena, fpnew_pkg_vortex::FMADD)
     `FFL(inp_pipe_tag_q[i+1],      inp_pipe_tag_q[i],      reg_ena, TagType'('0))
     `FFL(inp_pipe_mask_q[i+1],     inp_pipe_mask_q[i],     reg_ena, '0)
     `FFL(inp_pipe_aux_q[i+1],      inp_pipe_aux_q[i],      reg_ena, AuxType'('0))
@@ -147,8 +147,8 @@ module fpnew_divsqrt_th_32 #(
   fsm_state_e state_q, state_d;
 
   // Operations are gated by the FSM ready. Invalid input ops run a sqrt to not lose illegal instr.
-  assign div_op   = in_valid_q & (op_q == fpnew_pkg::DIV) & in_ready & ~flush_i;  //in_ready delete, valid independent of ready
-  assign sqrt_op  = in_valid_q & (op_q == fpnew_pkg::SQRT) & in_ready & ~flush_i;
+  assign div_op   = in_valid_q & (op_q == fpnew_pkg_vortex::DIV) & in_ready & ~flush_i;  //in_ready delete, valid independent of ready
+  assign sqrt_op  = in_valid_q & (op_q == fpnew_pkg_vortex::SQRT) & in_ready & ~flush_i;
   assign op_starting = div_op | sqrt_op;  //start computing or handshake, modify tb handshake right
 
   logic fdsu_fpu_ex1_stall, fdsu_fpu_ex1_stall_q;
@@ -247,7 +247,7 @@ module fpnew_divsqrt_th_32 #(
   // DIVSQRT instance
   // -----------------
   logic [WIDTH-1:0]   unit_result, held_result_q;
-  fpnew_pkg::status_t unit_status, held_status_q;
+  fpnew_pkg_vortex::status_t unit_status, held_status_q;
 
   // thead define fdsu module's input and output
   logic        ctrl_fdsu_ex1_sel;
@@ -419,7 +419,7 @@ module fpnew_divsqrt_th_32 #(
   // Output Select
   // --------------
   logic [WIDTH-1:0]   result_d;
-  fpnew_pkg::status_t status_d;
+  fpnew_pkg_vortex::status_t status_d;
   // Prioritize hold register data
   assign result_d = data_is_held ? held_result_q : unit_result;
   assign status_d = data_is_held ? held_status_q : unit_status;
@@ -429,7 +429,7 @@ module fpnew_divsqrt_th_32 #(
   // ----------------
   // Output pipeline signals, index i holds signal after i register stages
   logic               [0:NUM_OUT_REGS][WIDTH-1:0] out_pipe_result_q;
-  fpnew_pkg::status_t [0:NUM_OUT_REGS]            out_pipe_status_q;
+  fpnew_pkg_vortex::status_t [0:NUM_OUT_REGS]            out_pipe_status_q;
   TagType             [0:NUM_OUT_REGS]            out_pipe_tag_q;
   AuxType             [0:NUM_OUT_REGS]            out_pipe_aux_q;
   logic               [0:NUM_OUT_REGS]            out_pipe_mask_q;

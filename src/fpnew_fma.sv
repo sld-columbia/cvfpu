@@ -15,14 +15,14 @@
 
 `include "common_cells/registers.svh"
 
-module fpnew_fma #(
-  parameter fpnew_pkg::fp_format_e   FpFormat    = fpnew_pkg::fp_format_e'(0),
+module fpnew_fma_vortex #(
+  parameter fpnew_pkg_vortex::fp_format_e   FpFormat    = fpnew_pkg_vortex::fp_format_e'(0),
   parameter int unsigned             NumPipeRegs = 0,
-  parameter fpnew_pkg::pipe_config_t PipeConfig  = fpnew_pkg::BEFORE,
+  parameter fpnew_pkg_vortex::pipe_config_t PipeConfig  = fpnew_pkg_vortex::BEFORE,
   parameter type                     TagType     = logic,
   parameter type                     AuxType     = logic,
   // Do not change
-  localparam int unsigned WIDTH = fpnew_pkg::fp_width(FpFormat),
+  localparam int unsigned WIDTH = fpnew_pkg_vortex::fp_width(FpFormat),
   localparam int unsigned ExtRegEnaWidth = NumPipeRegs == 0 ? 1 : NumPipeRegs
 ) (
   input logic                      clk_i,
@@ -30,8 +30,8 @@ module fpnew_fma #(
   // Input signals
   input logic [2:0][WIDTH-1:0]     operands_i, // 3 operands
   input logic [2:0]                is_boxed_i, // 3 operands
-  input fpnew_pkg::roundmode_e     rnd_mode_i,
-  input fpnew_pkg::operation_e     op_i,
+  input fpnew_pkg_vortex::roundmode_e     rnd_mode_i,
+  input fpnew_pkg_vortex::operation_e     op_i,
   input logic                      op_mod_i,
   input TagType                    tag_i,
   input logic                      mask_i,
@@ -42,7 +42,7 @@ module fpnew_fma #(
   input  logic                     flush_i,
   // Output signals
   output logic [WIDTH-1:0]         result_o,
-  output fpnew_pkg::status_t       status_o,
+  output fpnew_pkg_vortex::status_t       status_o,
   output logic                     extension_bit_o,
   output TagType                   tag_o,
   output logic                     mask_o,
@@ -59,9 +59,9 @@ module fpnew_fma #(
   // ----------
   // Constants
   // ----------
-  localparam int unsigned EXP_BITS = fpnew_pkg::exp_bits(FpFormat);
-  localparam int unsigned MAN_BITS = fpnew_pkg::man_bits(FpFormat);
-  localparam int unsigned BIAS     = fpnew_pkg::bias(FpFormat);
+  localparam int unsigned EXP_BITS = fpnew_pkg_vortex::exp_bits(FpFormat);
+  localparam int unsigned MAN_BITS = fpnew_pkg_vortex::man_bits(FpFormat);
+  localparam int unsigned BIAS     = fpnew_pkg_vortex::bias(FpFormat);
   // Precision bits 'p' include the implicit bit
   localparam int unsigned PRECISION_BITS = MAN_BITS + 1;
   // The lower 2p+3 bits of the internal FMA result will be needed for leading-zero detection
@@ -70,23 +70,23 @@ module fpnew_fma #(
   // Internal exponent width of FMA must accomodate all meaningful exponent values in order to avoid
   // datapath leakage. This is either given by the exponent bits or the width of the LZC result.
   // In most reasonable FP formats the internal exponent will be wider than the LZC result.
-  localparam int unsigned EXP_WIDTH = unsigned'(fpnew_pkg::maximum(EXP_BITS + 2, LZC_RESULT_WIDTH));
+  localparam int unsigned EXP_WIDTH = unsigned'(fpnew_pkg_vortex::maximum(EXP_BITS + 2, LZC_RESULT_WIDTH));
   // Shift amount width: maximum internal mantissa size is 3p+4 bits
   localparam int unsigned SHIFT_AMOUNT_WIDTH = $clog2(3 * PRECISION_BITS + 5);
   // Pipelines
-  localparam NUM_INP_REGS = PipeConfig == fpnew_pkg::BEFORE
+  localparam NUM_INP_REGS = PipeConfig == fpnew_pkg_vortex::BEFORE
                             ? NumPipeRegs
-                            : (PipeConfig == fpnew_pkg::DISTRIBUTED
+                            : (PipeConfig == fpnew_pkg_vortex::DISTRIBUTED
                                ? ((NumPipeRegs + 1) / 3) // Second to get distributed regs
                                : 0); // no regs here otherwise
-  localparam NUM_MID_REGS = PipeConfig == fpnew_pkg::INSIDE
+  localparam NUM_MID_REGS = PipeConfig == fpnew_pkg_vortex::INSIDE
                           ? NumPipeRegs
-                          : (PipeConfig == fpnew_pkg::DISTRIBUTED
+                          : (PipeConfig == fpnew_pkg_vortex::DISTRIBUTED
                              ? ((NumPipeRegs + 2) / 3) // First to get distributed regs
                              : 0); // no regs here otherwise
-  localparam NUM_OUT_REGS = PipeConfig == fpnew_pkg::AFTER
+  localparam NUM_OUT_REGS = PipeConfig == fpnew_pkg_vortex::AFTER
                             ? NumPipeRegs
-                            : (PipeConfig == fpnew_pkg::DISTRIBUTED
+                            : (PipeConfig == fpnew_pkg_vortex::DISTRIBUTED
                                ? (NumPipeRegs / 3) // Last to get distributed regs
                                : 0); // no regs here otherwise
 
@@ -105,8 +105,8 @@ module fpnew_fma #(
   // Input pipeline signals, index i holds signal after i register stages
   logic                  [0:NUM_INP_REGS][2:0][WIDTH-1:0] inp_pipe_operands_q;
   logic                  [0:NUM_INP_REGS][2:0]            inp_pipe_is_boxed_q;
-  fpnew_pkg::roundmode_e [0:NUM_INP_REGS]                 inp_pipe_rnd_mode_q;
-  fpnew_pkg::operation_e [0:NUM_INP_REGS]                 inp_pipe_op_q;
+  fpnew_pkg_vortex::roundmode_e [0:NUM_INP_REGS]                 inp_pipe_rnd_mode_q;
+  fpnew_pkg_vortex::operation_e [0:NUM_INP_REGS]                 inp_pipe_op_q;
   logic                  [0:NUM_INP_REGS]                 inp_pipe_op_mod_q;
   TagType                [0:NUM_INP_REGS]                 inp_pipe_tag_q;
   logic                  [0:NUM_INP_REGS]                 inp_pipe_mask_q;
@@ -142,8 +142,8 @@ module fpnew_fma #(
     // Generate the pipeline registers within the stages, use enable-registers
     `FFL(inp_pipe_operands_q[i+1], inp_pipe_operands_q[i], reg_ena, '0)
     `FFL(inp_pipe_is_boxed_q[i+1], inp_pipe_is_boxed_q[i], reg_ena, '0)
-    `FFL(inp_pipe_rnd_mode_q[i+1], inp_pipe_rnd_mode_q[i], reg_ena, fpnew_pkg::RNE)
-    `FFL(inp_pipe_op_q[i+1],       inp_pipe_op_q[i],       reg_ena, fpnew_pkg::FMADD)
+    `FFL(inp_pipe_rnd_mode_q[i+1], inp_pipe_rnd_mode_q[i], reg_ena, fpnew_pkg_vortex::RNE)
+    `FFL(inp_pipe_op_q[i+1],       inp_pipe_op_q[i],       reg_ena, fpnew_pkg_vortex::FMADD)
     `FFL(inp_pipe_op_mod_q[i+1],   inp_pipe_op_mod_q[i],   reg_ena, '0)
     `FFL(inp_pipe_tag_q[i+1],      inp_pipe_tag_q[i],      reg_ena, TagType'('0))
     `FFL(inp_pipe_mask_q[i+1],     inp_pipe_mask_q[i],     reg_ena, '0)
@@ -153,10 +153,10 @@ module fpnew_fma #(
   // -----------------
   // Input processing
   // -----------------
-  fpnew_pkg::fp_info_t [2:0] info_q;
+  fpnew_pkg_vortex::fp_info_t [2:0] info_q;
 
   // Classify input
-  fpnew_classifier #(
+  fpnew_classifier_vortex #(
     .FpFormat    ( FpFormat ),
     .NumOperands ( 3        )
     ) i_class_inputs (
@@ -166,7 +166,7 @@ module fpnew_fma #(
   );
 
   fp_t                 operand_a, operand_b, operand_c;
-  fpnew_pkg::fp_info_t info_a,    info_b,    info_c;
+  fpnew_pkg_vortex::fp_info_t info_a,    info_b,    info_c;
 
   // Operation selection and operand adjustment
   // | \c op_q  | \c op_mod_q | Operation Adjustment
@@ -194,26 +194,26 @@ module fpnew_fma #(
     operand_c.sign = operand_c.sign ^ inp_pipe_op_mod_q[NUM_INP_REGS];
 
     unique case (inp_pipe_op_q[NUM_INP_REGS])
-      fpnew_pkg::FMADD:  ; // do nothing
-      fpnew_pkg::FNMSUB: operand_a.sign = ~operand_a.sign; // invert sign of product
-      fpnew_pkg::ADD: begin // Set multiplicand to +1
+      fpnew_pkg_vortex::FMADD:  ; // do nothing
+      fpnew_pkg_vortex::FNMSUB: operand_a.sign = ~operand_a.sign; // invert sign of product
+      fpnew_pkg_vortex::ADD: begin // Set multiplicand to +1
         operand_a = '{sign: 1'b0, exponent: BIAS, mantissa: '0};
         info_a    = '{is_normal: 1'b1, is_boxed: 1'b1, default: 1'b0}; //normal, boxed value.
       end
-      fpnew_pkg::MUL: begin // Set addend to +0 or -0, depending whether the rounding mode is RDN
-        if (inp_pipe_rnd_mode_q[NUM_INP_REGS] == fpnew_pkg::RDN)
+      fpnew_pkg_vortex::MUL: begin // Set addend to +0 or -0, depending whether the rounding mode is RDN
+        if (inp_pipe_rnd_mode_q[NUM_INP_REGS] == fpnew_pkg_vortex::RDN)
           operand_c = '{sign: 1'b0, exponent: '0, mantissa: '0};
         else
           operand_c = '{sign: 1'b1, exponent: '0, mantissa: '0};
         info_c    = '{is_zero: 1'b1, is_boxed: 1'b1, default: 1'b0}; //zero, boxed value.
       end
       default: begin // propagate don't cares
-        operand_a  = '{default: fpnew_pkg::DONT_CARE};
-        operand_b  = '{default: fpnew_pkg::DONT_CARE};
-        operand_c  = '{default: fpnew_pkg::DONT_CARE};
-        info_a     = '{default: fpnew_pkg::DONT_CARE};
-        info_b     = '{default: fpnew_pkg::DONT_CARE};
-        info_c     = '{default: fpnew_pkg::DONT_CARE};
+        operand_a  = '{default: fpnew_pkg_vortex::DONT_CARE};
+        operand_b  = '{default: fpnew_pkg_vortex::DONT_CARE};
+        operand_c  = '{default: fpnew_pkg_vortex::DONT_CARE};
+        info_a     = '{default: fpnew_pkg_vortex::DONT_CARE};
+        info_b     = '{default: fpnew_pkg_vortex::DONT_CARE};
+        info_c     = '{default: fpnew_pkg_vortex::DONT_CARE};
       end
     endcase
   end
@@ -240,7 +240,7 @@ module fpnew_fma #(
   // Special case handling
   // ----------------------
   fp_t                special_result;
-  fpnew_pkg::status_t special_status;
+  fpnew_pkg_vortex::status_t special_status;
   logic               result_is_special;
 
   always_comb begin : special_cases
@@ -398,10 +398,10 @@ module fpnew_fma #(
   logic                          sticky_before_add_q;
   logic [3*PRECISION_BITS+3:0]   sum_q;
   logic                          final_sign_q;
-  fpnew_pkg::roundmode_e         rnd_mode_q;
+  fpnew_pkg_vortex::roundmode_e         rnd_mode_q;
   logic                          result_is_special_q;
   fp_t                           special_result_q;
-  fpnew_pkg::status_t            special_status_q;
+  fpnew_pkg_vortex::status_t            special_status_q;
   // Internal pipeline signals, index i holds signal after i register stages
   logic                  [0:NUM_MID_REGS]                         mid_pipe_eff_sub_q;
   logic signed           [0:NUM_MID_REGS][EXP_WIDTH-1:0]          mid_pipe_exp_prod_q;
@@ -411,10 +411,10 @@ module fpnew_fma #(
   logic                  [0:NUM_MID_REGS]                         mid_pipe_sticky_q;
   logic                  [0:NUM_MID_REGS][3*PRECISION_BITS+3:0]   mid_pipe_sum_q;
   logic                  [0:NUM_MID_REGS]                         mid_pipe_final_sign_q;
-  fpnew_pkg::roundmode_e [0:NUM_MID_REGS]                         mid_pipe_rnd_mode_q;
+  fpnew_pkg_vortex::roundmode_e [0:NUM_MID_REGS]                         mid_pipe_rnd_mode_q;
   logic                  [0:NUM_MID_REGS]                         mid_pipe_res_is_spec_q;
   fp_t                   [0:NUM_MID_REGS]                         mid_pipe_spec_res_q;
-  fpnew_pkg::status_t    [0:NUM_MID_REGS]                         mid_pipe_spec_stat_q;
+  fpnew_pkg_vortex::status_t    [0:NUM_MID_REGS]                         mid_pipe_spec_stat_q;
   TagType                [0:NUM_MID_REGS]                         mid_pipe_tag_q;
   logic                  [0:NUM_MID_REGS]                         mid_pipe_mask_q;
   AuxType                [0:NUM_MID_REGS]                         mid_pipe_aux_q;
@@ -463,7 +463,7 @@ module fpnew_fma #(
     `FFL(mid_pipe_sticky_q[i+1],      mid_pipe_sticky_q[i],      reg_ena, '0)
     `FFL(mid_pipe_sum_q[i+1],         mid_pipe_sum_q[i],         reg_ena, '0)
     `FFL(mid_pipe_final_sign_q[i+1],  mid_pipe_final_sign_q[i],  reg_ena, '0)
-    `FFL(mid_pipe_rnd_mode_q[i+1],    mid_pipe_rnd_mode_q[i],    reg_ena, fpnew_pkg::RNE)
+    `FFL(mid_pipe_rnd_mode_q[i+1],    mid_pipe_rnd_mode_q[i],    reg_ena, fpnew_pkg_vortex::RNE)
     `FFL(mid_pipe_res_is_spec_q[i+1], mid_pipe_res_is_spec_q[i], reg_ena, '0)
     `FFL(mid_pipe_spec_res_q[i+1],    mid_pipe_spec_res_q[i],    reg_ena, '0)
     `FFL(mid_pipe_spec_stat_q[i+1],   mid_pipe_spec_stat_q[i],   reg_ena, '0)
@@ -599,7 +599,7 @@ module fpnew_fma #(
   assign round_sticky_bits  = (of_before_round) ? 2'b11 : {final_mantissa[0], sticky_after_norm};
 
   // Perform the rounding
-  fpnew_rounding #(
+  fpnew_rounding_vortex #(
     .AbsWidth ( EXP_BITS + MAN_BITS )
   ) i_fpnew_rounding (
     .abs_value_i             ( pre_round_abs           ),
@@ -615,14 +615,14 @@ module fpnew_fma #(
   // Classification after rounding
   assign uf_after_round = (rounded_abs[EXP_BITS+MAN_BITS-1:MAN_BITS] == '0) // denormal
         || ((pre_round_abs[EXP_BITS+MAN_BITS-1:MAN_BITS] == '0) && (rounded_abs[EXP_BITS+MAN_BITS-1:MAN_BITS] == 1) && 
-           ((round_sticky_bits != 2'b11) || (!sum_sticky_bits[MAN_BITS*2 + 4] && ((rnd_mode_i == fpnew_pkg::RNE) || (rnd_mode_i == fpnew_pkg::RMM)))));
+           ((round_sticky_bits != 2'b11) || (!sum_sticky_bits[MAN_BITS*2 + 4] && ((rnd_mode_i == fpnew_pkg_vortex::RNE) || (rnd_mode_i == fpnew_pkg_vortex::RMM)))));
   assign of_after_round = rounded_abs[EXP_BITS+MAN_BITS-1:MAN_BITS] == '1; // exponent all ones
 
   // -----------------
   // Result selection
   // -----------------
   logic [WIDTH-1:0]     regular_result;
-  fpnew_pkg::status_t   regular_status;
+  fpnew_pkg_vortex::status_t   regular_status;
 
   // Assemble regular result
   assign regular_result    = {rounded_sign, rounded_abs};
@@ -634,7 +634,7 @@ module fpnew_fma #(
 
   // Final results for output pipeline
   fp_t                result_d;
-  fpnew_pkg::status_t status_d;
+  fpnew_pkg_vortex::status_t status_d;
 
   // Select output depending on special case detection
   assign result_d = result_is_special_q ? special_result_q : regular_result;
@@ -645,7 +645,7 @@ module fpnew_fma #(
   // ----------------
   // Output pipeline signals, index i holds signal after i register stages
   fp_t                [0:NUM_OUT_REGS] out_pipe_result_q;
-  fpnew_pkg::status_t [0:NUM_OUT_REGS] out_pipe_status_q;
+  fpnew_pkg_vortex::status_t [0:NUM_OUT_REGS] out_pipe_status_q;
   TagType             [0:NUM_OUT_REGS] out_pipe_tag_q;
   logic               [0:NUM_OUT_REGS] out_pipe_mask_q;
   AuxType             [0:NUM_OUT_REGS] out_pipe_aux_q;
